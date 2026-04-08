@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kibana DSL 查询生成工具</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background-color: #f5f5f5; padding: 20px; line-height: 1.6; }
+        .container { max-width: 1000px; margin: 0 auto; background: #fff; border-radius: 8px; padding: 24px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); }
+        h1 { color: #333; margin-bottom: 20px; font-size: 24px; }
+        h3 { font-size: 16px; margin-bottom: 16px; color: #333; }
+        .tabs { display: flex; flex-wrap: wrap; border-bottom: 2px solid #e8e8e8; margin-bottom: 20px; gap: 4px; }
+        .tab { padding: 10px 16px; cursor: pointer; border: none; background: none; font-size: 14px; color: #666; border-bottom: 2px solid transparent; margin-bottom: -2px; transition: all 0.2s; }
+        .tab:hover { color: #1677ff; }
+        .tab.active { color: #1677ff; border-bottom-color: #1677ff; font-weight: 600; }
+        .tab.preset { background: #f0f7ff; border-radius: 4px 4px 0 0; }
+        .tab.preset.active { background: #e6f7ff; }
+        .tab .delete-btn { margin-left: 6px; color: #999; font-size: 12px; cursor: pointer; }
+        .tab .delete-btn:hover { color: #ff4d4f; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .form-group { margin-bottom: 16px; }
+        label { display: block; margin-bottom: 8px; font-weight: 600; color: #555; }
+        input[type="text"], textarea, select { width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+        textarea { min-height: 120px; resize: vertical; font-family: monospace; }
+        .row { display: flex; gap: 16px; }
+        .col { flex: 1; }
+        .btn { background-color: #1677ff; color: #fff; border: none; padding: 10px 24px; border-radius: 4px; font-size: 14px; cursor: pointer; margin-right: 12px; }
+        .btn:hover { background-color: #4096ff; }
+        .btn-secondary { background-color: #6b7280; }
+        .btn-secondary:hover { background-color: #8b929a; }
+        .btn-success { background-color: #52c41a; }
+        .btn-success:hover { background-color: #73d13d; }
+        .btn-danger { background-color: #ff4d4f; }
+        .btn-danger:hover { background-color: #ff7875; }
+        .btn-sm { padding: 6px 16px; font-size: 13px; }
+        .result-section { margin-top: 24px; padding-top: 24px; border-top: 1px solid #e8e8e8; }
+        .result-item { background: #f8f9fa; border: 1px solid #e8e8e8; border-radius: 6px; padding: 16px; margin-bottom: 12px; }
+        .result-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .result-title { font-weight: 600; color: #333; }
+        .result-count { color: #1677ff; font-size: 13px; }
+        .result-code { background: #fff; border: 1px solid #ddd; border-radius: 4px; padding: 12px; font-family: monospace; font-size: 13px; white-space: pre-wrap; word-break: break-all; max-height: 300px; overflow-y: auto; }
+        .copy-btn { background: #52c41a; color: #fff; border: none; padding: 4px 12px; border-radius: 3px; font-size: 12px; cursor: pointer; }
+        .copy-btn:hover { background: #73d13d; }
+        .tip { margin-top: 16px; padding: 12px; background: #fffbe6; border: 1px solid #ffe58f; border-radius: 4px; color: #faad14; font-size: 13px; }
+        .field-tip { font-size: 12px; color: #999; margin-top: 4px; }
+        .checkbox-group { display: flex; gap: 16px; margin-top: 8px; }
+        .checkbox-group label { font-weight: normal; display: flex; align-items: center; gap: 4px; cursor: pointer; }
+        .manager-section { background: #f8f9fa; border: 1px solid #e8e8e8; border-radius: 6px; padding: 16px; margin-top: 24px; }
+        .field-item { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; padding: 12px; background: #fff; border-radius: 4px; border: 1px solid #e8e8e8; }
+        .field-item input { flex: 2; }
+        .field-item select { flex: 1; }
+        .field-item .remove-field { color: #ff4d4f; cursor: pointer; font-size: 18px; padding: 4px; }
+        .field-item .remove-field:hover { background: #fff1f0; border-radius: 4px; }
+        .condition-item { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; padding: 12px; background: #fff; border-radius: 4px; border: 1px solid #e8e8e8; }
+        .condition-item input, .condition-item select, .condition-item textarea { flex: 1; padding: 8px 12px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+        .condition-item textarea.condition-value { min-height: 60px; resize: vertical; font-family: monospace; }
+        .condition-item .remove-condition { color: #ff4d4f; cursor: pointer; font-size: 18px; padding: 4px; }
+        .condition-item .remove-condition:hover { background: #fff1f0; border-radius: 4px; }
+        .radio-group { display: flex; gap: 24px; margin-top: 8px; }
+        .radio-label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: normal; }
+        .actions { margin-top: 16px; display: flex; gap: 12px; }
+        .tag-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+        .tag { background: #e6f7ff; border: 1px solid #91d5ff; color: #1890ff; padding: 4px 12px; border-radius: 4px; font-size: 13px; cursor: pointer; }
+        .tag:hover { background: #bae7ff; }
+        .tag.active { background: #1890ff; color: #fff; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Kibana DSL 查询生成工具</h1>
+        <div class="tabs" id="tabContainer">
+            <button class="tab active" data-tab="account" onclick="switchTab('account')">账号查询</button>
+            <button class="tab" data-tab="script" onclick="switchTab('script')">脚本查询</button>
+            <button class="tab" data-tab="custom-single" onclick="switchTab('custom-single')">单字段查询</button>
+            <button class="tab" data-tab="multi-condition" onclick="switchTab('multi-condition')">多条件查询</button>
+        </div>
+        <div class="tab-content active" id="tab-account">
+            <div class="form-group">
+                <label>账号列表（每行一个，多行批量）：</label>
+                <textarea id="accountInput" placeholder="45647146
+43401046
+22395938
+..."></textarea>
+                <div class="field-tip">字段：behaviorData.openCheckRequest.account</div>
+            </div>
+            <button class="btn" onclick="generateAccountQuery()">生成查询</button>
+            <button class="btn btn-secondary" onclick="clearAll()">清空</button>
+        </div>
+        <div class="tab-content" id="tab-script">
+            <div class="form-group">
+                <label>匹配关键词（每行一个，多行批量模糊）：</label>
+                <textarea id="scriptInput" placeholder="叮当猫
+自动点击
+Virtual_
+..."></textarea>
+                <div class="field-tip">字段：deviceData.inputMethodList / accessibility / inputDevice / inputMethod</div>
+            </div>
+            <div class="form-group">
+                <label>查询字段（可多选）：</label>
+                <div class="checkbox-group">
+                    <label><input type="checkbox" id="field-inputMethodList" value="deviceData.inputMethodList" checked> inputMethodList</label>
+                    <label><input type="checkbox" id="field-accessibility" value="deviceData.accessibility" checked> accessibility</label>
+                    <label><input type="checkbox" id="field-inputDevice" value="deviceData.inputDevice" checked> inputDevice</label>
+                    <label><input type="checkbox" id="field-inputMethod" value="deviceData.inputMethod" checked> inputMethod</label>
+                </div>
+            </div>
+            <button class="btn" onclick="generateScriptQuery()">生成查询</button>
+            <button class="btn btn-secondary" onclick="clearAll()">清空</button>
+        </div>
+        <div class="tab-content" id="tab-custom-single">
+            <div class="row">
+                <div class="col">
+                    <div class="form-group">
+                        <label>字段名：</label>
+                        <input type="text" id="customField" placeholder="behaviorData.openCheckRequest.account">
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="form-group">
+                        <label>匹配方式：</label>
+                        <select id="matchType">
+                            <option value="term">精确匹配 (term)</option>
+                            <option value="terms">批量精确 (terms)</option>
+                            <option value="wildcard">模糊查询 (wildcard)</option>
+                            <option value="query_string">全文检索 (query_string)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>匹配值：</label>
+                <textarea id="customValue" placeholder="单值直接输入
+批量多值每行一个"></textarea>
+            </div>
+            <button class="btn" onclick="generateCustomQuery()">生成查询</button>
+            <button class="btn btn-secondary" onclick="clearAll()">清空</button>
+        </div>
+        <div class="tab-content" id="tab-multi-condition">
+            <div class="form-group">
+                <label>条件列表：</label>
+                <div id="conditionList">
+                    <div class="condition-item">
+                        <input type="text" placeholder="字段名" class="condition-field">
+                        <select class="condition-match" onchange="toggleConditionValueType(this)">
+                            <option value="term">精确匹配 (term)</option>
+                            <option value="terms">批量精确 (terms)</option>
+                            <option value="wildcard">模糊查询 (wildcard)</option>
+                            <option value="query_string">全文检索 (query_string)</option>
+                        </select>
+                        <input type="text" placeholder="匹配值" class="condition-value">
+                        <span class="remove-condition" onclick="removeCondition(this)">✕</span>
+                    </div>
+                </div>
+                <button class="btn btn-sm" onclick="addCondition()" style="margin-top: 8px;">+ 添加条件</button>
+            </div>
+            <div class="form-group">
+                <label>组合方式：</label>
+                <div class="radio-group">
+                    <label class="radio-label"><input type="radio" name="combineType" value="must" checked> AND (must) - 所有条件都满足</label>
+                    <label class="radio-label"><input type="radio" name="combineType" value="should"> OR (should) - 任一条件满足</label>
+                </div>
+            </div>
+            <button class="btn" onclick="generateMultiConditionQuery()">生成查询</button>
+            <button class="btn btn-secondary" onclick="clearAll()">清空</button>
+        </div>
+        <div id="dynamicContentArea"></div>
+        <div class="result-section" id="resultSection" style="display: none;">
+            <h3>查询结果：</h3>
+            <div id="resultContainer"></div>
+            <div class="tip" id="batchTip"></div>
+        </div>
+        <div class="manager-section">
+            <h3>📦 场景管理</h3>
+            <div id="presetTags" class="tag-list"></div>
+            <div class="form-group">
+                <label>场景名称：</label>
+                <input type="text" id="presetName" placeholder="如：扩展信息查询、设备信息查询">
+            </div>
+            <label>字段配置（支持多字段）：</label>
+            <div id="presetFields">
+                <div class="field-item">
+                    <input type="text" placeholder="字段名" class="field-name">
+                    <select class="field-match">
+                        <option value="term">精确匹配 (term)</option>
+                        <option value="terms">批量精确 (terms)</option>
+                        <option value="wildcard" selected>模糊查询 (wildcard)</option>
+                        <option value="query_string">全文检索 (query_string)</option>
+                    </select>
+                    <span class="remove-field" onclick="removeField(this)">✕</span>
+                </div>
+            </div>
+            <button class="btn btn-sm" onclick="addField()">+ 添加字段</button>
+            <div class="actions">
+                <button class="btn btn-success" onclick="savePreset()">保存场景</button>
+                <button class="btn btn-danger" onclick="deleteCurrentPreset()">删除</button>
+                <button class="btn btn-secondary" onclick="clearPresetForm()">清空</button>
+            </div>
+        </div>
+        <div class="tip">💡 使用说明：选择查询场景，填入字段名和匹配值，点击生成。支持批量查询，单次上限100条自动分批。场景保存在浏览器本地。</div>
+    </div>
+    <script>
+        const MAX_BATCH = 100;
+        const PRESET_KEY = 'kibana_tool_presets';
+        document.addEventListener('DOMContentLoaded', function() { loadAllData(); });
+        function getPresets() { const data = localStorage.getItem(PRESET_KEY); return data ? JSON.parse(data) : []; }
+        function savePresets(presets) { localStorage.setItem(PRESET_KEY, JSON.stringify(presets)); }
+        function loadAllData() { renderPresetTabs(); renderPresetTags(); }
+        function renderPresetTabs() {
+            const presets = getPresets();
+            const container = document.getElementById('tabContainer');
+            const defaultTabs = container.querySelectorAll('.tab:not(.preset)');
+            container.innerHTML = '';
+            defaultTabs.forEach(tab => container.appendChild(tab));
+            presets.forEach(preset => {
+                const btn = document.createElement('button');
+                btn.className = 'tab preset';
+                btn.dataset.tab = 'preset_' + preset.name;
+                btn.innerHTML = preset.name + ' <span class="delete-btn" onclick="deletePreset(event, \'' + preset.name + '\')">✕</span>';
+                btn.onclick = () => switchTab('preset_' + preset.name);
+                container.appendChild(btn);
+            });
+        }
+        function renderPresetTags() {
+            const presets = getPresets();
+            const container = document.getElementById('presetTags');
+            container.innerHTML = '';
+            presets.forEach(preset => {
+                const tag = document.createElement('span');
+                tag.className = 'tag';
+                tag.textContent = preset.name;
+                tag.onclick = () => loadPresetToForm(preset.name);
+                container.appendChild(tag);
+            });
+        }
+        function addField() {
+            const container = document.getElementById('presetFields');
+            const div = document.createElement('div');
+            div.className = 'field-item';
+            div.innerHTML = '<input type="text" placeholder="字段名" class="field-name"><select class="field-match"><option value="term">精确匹配 (term)</option><option value="terms">批量精确 (terms)</option><option value="wildcard" selected>模糊查询 (wildcard)</option><option value="query_string">全文检索 (query_string)</option></select><span class="remove-field" onclick="removeField(this)">✕</span>';
+            container.appendChild(div);
+        }
+        function removeField(btn) {
+            const container = document.getElementById('presetFields');
+            const items = container.querySelectorAll('.field-item');
+            if (items.length > 1) { btn.parentElement.remove(); } else { alert('至少保留一个字段'); }
+        }
+        function collectFields() {
+            const fields = [];
+            document.querySelectorAll('#presetFields .field-item').forEach(item => {
+                const fieldName = item.querySelector('.field-name').value.trim();
+                const matchType = item.querySelector('.field-match').value;
+                if (fieldName) fields.push({ name: fieldName, match: matchType });
+            });
+            return fields;
+        }
+        function renderFieldsToContainer(fields) {
+            const container = document.getElementById('presetFields');
+            container.innerHTML = '';
+            fields.forEach(field => {
+                const div = document.createElement('div');
+                div.className = 'field-item';
+                div.innerHTML = '<input type="text" placeholder="字段名" class="field-name" value="' + field.name + '"><select class="field-match"><option value="term" ' + (field.match === 'term' ? 'selected' : '') + '>精确匹配 (term)</option><option value="terms" ' + (field.match === 'terms' ? 'selected' : '') + '>批量精确 (terms)</option><option value="wildcard" ' + (field.match === 'wildcard' ? 'selected' : '') + '>模糊查询 (wildcard)</option><option value="query_string" ' + (field.match === 'query_string' ? 'selected' : '') + '>全文检索 (query_string)</option></select><span class="remove-field" onclick="removeField(this)">✕</span>';
+                container.appendChild(div);
+            });
+        }
+        function savePreset() {
+            const name = document.getElementById('presetName').value.trim();
+            if (!name) { alert('请输入场景名称'); return; }
+            const fields = collectFields();
+            if (fields.length === 0) { alert('请至少配置一个字段'); return; }
+            let presets = getPresets();
+            const existingIndex = presets.findIndex(p => p.name === name);
+            if (existingIndex >= 0) { presets[existingIndex] = { name, fields }; alert('场景已更新'); } else { presets.push({ name, fields }); alert('场景已保存'); }
+            savePresets(presets);
+            loadAllData();
+        }
+        function loadPresetToForm(name) {
+            const preset = getPresets().find(p => p.name === name);
+            if (!preset) return;
+            document.getElementById('presetName').value = preset.name;
+            renderFieldsToContainer(preset.fields);
+            document.querySelectorAll('#presetTags .tag').forEach(tag => { tag.classList.toggle('active', tag.textContent === name); });
+        }
+        function deletePreset(event, name) {
+            event.stopPropagation();
+            if (!confirm('确定删除场景 "' + name + '" 吗？')) return;
+            let presets = getPresets().filter(p => p.name !== name);
+            savePresets(presets);
+            loadAllData();
+            clearPresetForm();
+        }
+        function deleteCurrentPreset() {
+            const name = document.getElementById('presetName').value.trim();
+            if (!name) { alert('请先选择或输入要删除的场景名称'); return; }
+            deletePreset({ stopPropagation: () => {} }, name);
+        }
+        function clearPresetForm() {
+            document.getElementById('presetName').value = '';
+            document.getElementById('presetFields').innerHTML = '<div class="field-item"><input type="text" placeholder="字段名" class="field-name"><select class="field-match"><option value="term">精确匹配 (term)</option><option value="terms">批量精确 (terms)</option><option value="wildcard" selected>模糊查询 (wildcard)</option></select><span class="remove-field" onclick="removeField(this)">✕</span></div>';
+            document.querySelectorAll('#presetTags .tag').forEach(tag => tag.classList.remove('active'));
+        }
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            const tabBtn = document.querySelector('.tab[data-tab="' + tabName + '"]');
+            if (tabBtn) tabBtn.classList.add('active');
+            document.getElementById('dynamicContentArea').innerHTML = '';
+            if (tabName.startsWith('preset_')) { renderPresetContent(tabName.replace('preset_', '')); }
+            else { const content = document.getElementById('tab-' + tabName); if (content) content.classList.add('active'); }
+        }
+        function renderPresetContent(presetName) {
+            const preset = getPresets().find(p => p.name === presetName);
+            if (!preset) return;
+            const fieldsHtml = preset.fields.map((f, i) => '<div class="field-tip">字段' + (i+1) + ': ' + f.name + ' | ' + getMatchName(f.match) + '</div>').join('');
+            const html = '<div class="tab-content active"><div class="form-group"><label>匹配值（每行一个，多行批量）：</label><textarea id="presetInput_' + presetName + '" placeholder="输入匹配值..."></textarea>' + fieldsHtml + '</div><button class="btn" onclick="generatePresetQuery(\'' + presetName + '\')">生成查询</button><button class="btn btn-secondary" onclick="clearAll()">清空</button></div>';
+            document.getElementById('dynamicContentArea').innerHTML = html;
+        }
+        function getMatchName(match) { const map = { term: '精确匹配', terms: '批量精确', wildcard: '模糊查询', query_string: '全文检索' }; return map[match] || match; }
+        function extractAccounts(text) {
+            const lines = text.split('\n').map(l => l.trim()).filter(l => l);
+            const accounts = [];
+            lines.forEach(line => { const match = line.match(/^(\d+)/); if (match) accounts.push(match[1]); else if (line.match(/^\d+$/)) accounts.push(line); });
+            return [...new Set(accounts)];
+        }
+        function generateAccountQuery() {
+            const input = document.getElementById('accountInput').value;
+            if (!input.trim()) { alert('请输入账号列表'); return; }
+            const accounts = extractAccounts(input);
+            if (accounts.length === 0) { alert('未能提取到账号'); return; }
+            const field = 'behaviorData.openCheckRequest.account';
+            const results = [];
+            for (let i = 0; i < accounts.length; i += MAX_BATCH) {
+                const batch = accounts.slice(i, i + MAX_BATCH);
+                const query = { query: { terms: { [field]: batch } } };
+                results.push({ title: '批次 ' + (Math.floor(i / MAX_BATCH) + 1), code: JSON.stringify(query, null, 2), count: batch.length });
+            }
+            displayResults(results, accounts.length);
+        }
+        function generateScriptQuery() {
+            const input = document.getElementById('scriptInput').value;
+            if (!input.trim()) { alert('请输入匹配关键词'); return; }
+            const checkboxes = document.querySelectorAll('#tab-script input[type="checkbox"]:checked');
+            const fields = Array.from(checkboxes).map(cb => cb.value);
+            if (fields.length === 0) { alert('请至少选择一个查询字段'); return; }
+            const keywords = input.split('\n').map(k => k.trim()).filter(k => k);
+            const results = [];
+            keywords.forEach(keyword => {
+                const must = fields.map(field => ({ wildcard: { [field]: '*' + keyword + '*' } }));
+                const query = { query: { bool: { should: must, minimum_should_match: 1 } } };
+                results.push({ title: '关键词: ' + keyword, code: JSON.stringify(query, null, 2), count: 1 });
+            });
+            displayResults(results, keywords.length);
+        }
+        function generateCustomQuery() {
+            const field = document.getElementById('customField').value.trim();
+            const matchType = document.getElementById('matchType').value;
+            const input = document.getElementById('customValue').value;
+            if (!field || !input.trim()) { alert('请填写完整信息'); return; }
+            const values = input.split('\n').map(v => v.trim()).filter(v => v);
+            const results = generateQueryByType(field, matchType, values);
+            displayResults(results, values.length);
+        }
+        function generatePresetQuery(presetName) {
+            const preset = getPresets().find(p => p.name === presetName);
+            if (!preset) return;
+            const input = document.getElementById('presetInput_' + presetName).value;
+            if (!input.trim()) { alert('请输入匹配值'); return; }
+            const values = input.split('\n').map(v => v.trim()).filter(v => v);
+            const results = [];
+            preset.fields.forEach(field => {
+                const fieldResults = generateQueryByType(field.name, field.match, values);
+                fieldResults.forEach(r => { r.title = '[' + presetName + '] ' + field.name + ' - ' + r.title; results.push(r); });
+            });
+            displayResults(results, values.length);
+        }
+        function generateQueryByType(field, matchType, values) {
+            const results = [];
+            if (matchType === 'term') {
+                const query = { query: { term: { [field]: values[0] } } };
+                results.push({ title: '精确匹配', code: JSON.stringify(query, null, 2), count: 1 });
+            } else if (matchType === 'terms') {
+                for (let i = 0; i < values.length; i += MAX_BATCH) {
+                    const batch = values.slice(i, i + MAX_BATCH);
+                    const query = { query: { terms: { [field]: batch } } };
+                    results.push({ title: '批量精确 批次' + (Math.floor(i / MAX_BATCH) + 1), code: JSON.stringify(query, null, 2), count: batch.length });
+                }
+            } else if (matchType === 'wildcard') {
+                values.forEach(v => {
+                    const query = { query: { wildcard: { [field]: '*' + v + '*' } } };
+                    results.push({ title: '模糊查询: ' + v, code: JSON.stringify(query, null, 2), count: 1 });
+                });
+            } else if (matchType === 'query_string') {
+                // query_string 模式：每个值用*包裹，多个值用 OR 连接
+                const queryParts = values.map(v => '*' + v + '*');
+                const queryString = queryParts.join(' OR ');
+                const query = {
+                    query: {
+                        query_string: {
+                            query: queryString,
+                            fields: [field],
+                            default_operator: 'OR'
+                        }
+                    }
+                };
+                results.push({ title: '全文检索 (query_string)', code: JSON.stringify(query, null, 2), count: values.length });
+            }
+            return results;
+        }
+        function displayResults(results, total) {
+            const container = document.getElementById('resultContainer');
+            container.innerHTML = '';
+            results.forEach(r => {
+                const div = document.createElement('div');
+                div.className = 'result-item';
+                div.innerHTML = '<div class="result-header"><span class="result-title">' + r.title + '</span><span class="result-count">(' + r.count + '条)</span></div><div class="result-code"><pre>' + r.code + '</pre></div><button class="copy-btn" onclick="copyCode(this)">复制</button>';
+                container.appendChild(div);
+            });
+            document.getElementById('resultSection').style.display = 'block';
+            document.getElementById('batchTip').textContent = '共 ' + total + ' 条，生成 ' + results.length + ' 个查询' + (results.length > 1 ? '（批量自动分批）' : '');
+        }
+        function copyCode(btn) { const code = btn.previousElementSibling.querySelector('pre').textContent; navigator.clipboard.writeText(code).then(() => { btn.textContent = '已复制'; setTimeout(() => btn.textContent = '复制', 2000); }); }
+        function clearAll() { document.querySelectorAll('input[type="text"], textarea').forEach(el => { if (el.id !== 'presetName' && !el.classList.contains('condition-field') && !el.classList.contains('condition-value')) el.value = ''; }); document.getElementById('resultSection').style.display = 'none'; }
+        function addCondition() {
+            const container = document.getElementById('conditionList');
+            const div = document.createElement('div');
+            div.className = 'condition-item';
+            div.innerHTML = '<input type="text" placeholder="字段名" class="condition-field"><select class="condition-match" onchange="toggleConditionValueType(this)"><option value="term">精确匹配 (term)</option><option value="terms">批量精确 (terms)</option><option value="wildcard">模糊查询 (wildcard)</option><option value="query_string">全文检索 (query_string)</option></select><input type="text" placeholder="匹配值" class="condition-value"><span class="remove-condition" onclick="removeCondition(this)">✕</span>';
+            container.appendChild(div);
+        }
+        function toggleConditionValueType(select) {
+            const item = select.closest('.condition-item');
+            const valueInput = item.querySelector('.condition-value');
+            const isTerms = select.value === 'terms';
+            if (isTerms && valueInput.tagName === 'INPUT') {
+                const textarea = document.createElement('textarea');
+                textarea.className = 'condition-value';
+                textarea.placeholder = '每行一个值';
+                valueInput.replaceWith(textarea);
+            } else if (!isTerms && valueInput.tagName === 'TEXTAREA') {
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.className = 'condition-value';
+                input.placeholder = '匹配值';
+                valueInput.replaceWith(input);
+            }
+        }
+        function removeCondition(btn) {
+            const container = document.getElementById('conditionList');
+            const items = container.querySelectorAll('.condition-item');
+            if (items.length > 1) { btn.parentElement.remove(); } else { alert('至少保留一个条件'); }
+        }
+        function generateMultiConditionQuery() {
+            const container = document.getElementById('conditionList');
+            const items = container.querySelectorAll('.condition-item');
+            const conditions = [];
+            items.forEach(item => {
+                const field = item.querySelector('.condition-field').value.trim();
+                const matchType = item.querySelector('.condition-match').value;
+                const value = item.querySelector('.condition-value').value.trim();
+                if (field && value) { conditions.push({ field, matchType, value }); }
+            });
+            if (conditions.length === 0) { alert('请至少配置一个条件'); return; }
+            const combineType = document.querySelector('input[name="combineType"]:checked').value;
+            const boolClauses = conditions.map(c => {
+                if (c.matchType === 'term') { return { term: { [c.field]: c.value } }; }
+                else if (c.matchType === 'terms') { return { terms: { [c.field]: c.value.split('\n').map(v => v.trim()).filter(v => v) } }; }
+                else if (c.matchType === 'wildcard') { return { wildcard: { [c.field]: '*' + c.value + '*' } }; }
+                else if (c.matchType === 'query_string') { return { query_string: { query: '*' + c.value + '*', fields: [c.field] } }; }
+            });
+            let query;
+            if (combineType === 'must') { query = { query: { bool: { must: boolClauses } } }; }
+            else { query = { query: { bool: { should: boolClauses, minimum_should_match: 1 } } }; }
+            const results = [{ title: '多条件查询 (' + (combineType === 'must' ? 'AND' : 'OR') + ')', code: JSON.stringify(query, null, 2), count: conditions.length }];
+            displayResults(results, conditions.length);
+        }
+    </script>
+</body>
+</html>
