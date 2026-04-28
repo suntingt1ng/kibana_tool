@@ -83,7 +83,15 @@
 43401046
 22395938
 ..."></textarea>
-                <div class="field-tip">字段：behaviorData.openCheckRequest.account</div>
+            </div>
+            <div class="form-group">
+                <label>查询字段：</label>
+                <div class="checkbox-group" style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px 6px;">
+                    <label><input type="checkbox" id="field-account-1" value="behaviorData.openCheckRequest.account" checked> behaviorData.openCheckRequest.account</label>
+                    <label><input type="checkbox" id="field-account-2" value="businessInfo.account"> businessInfo.account</label>
+                    <label><input type="checkbox" id="field-account-3" value="behaviorData.openCheckRequest.phone"> behaviorData.openCheckRequest.phone</label>
+                    <label><input type="checkbox" id="field-account-4" value="businessInfo.phone"> businessInfo.phone</label>
+                </div>
             </div>
             <button class="btn" onclick="generateAccountQuery()">生成查询</button>
             <button class="btn btn-secondary" onclick="clearAll()">清空</button>
@@ -199,6 +207,25 @@ Virtual_
             </div>
         </div>
         <div class="tip">💡 使用说明：选择查询场景，填入字段名和匹配值，点击生成。支持批量查询，单次上限100条自动分批。场景保存在浏览器本地。</div>
+
+        <!-- 文本格式转换工具 -->
+        <div class="result-section" style="display: block;">
+            <h3>📝 文本格式转换</h3>
+            <div class="form-group">
+                <label>输入：</label>
+                <textarea id="formatInput" placeholder="可输入逗号分隔或引号包裹的批量账号，如：15860773514,15857698875 或&#10;\"8842234354\",\"8341558351\"..."></textarea>
+            </div>
+            <div class="actions">
+                <button class="btn" onclick="commaToNewline()">逗号→回车</button>
+                <button class="btn" onclick="newlineToComma()">回车→逗号</button>
+                <button class="btn btn-secondary" onclick="document.getElementById('formatInput').value=''; document.getElementById('formatOutput').value='';">清空</button>
+            </div>
+            <div class="form-group" style="margin-top: 16px;">
+                <label>输出：</label>
+                <textarea id="formatOutput" placeholder="转换结果..."></textarea>
+            </div>
+            <button class="btn btn-success" onclick="copyFormatOutput()">复制结果</button>
+        </div>
     </div>
     <script>
         const MAX_BATCH = 100;
@@ -329,12 +356,19 @@ Virtual_
             if (!input.trim()) { alert('请输入账号列表'); return; }
             const accounts = extractAccounts(input);
             if (accounts.length === 0) { alert('未能提取到账号'); return; }
-            const field = 'behaviorData.openCheckRequest.account';
+            
+            // 获取选中的字段
+            const checkboxes = document.querySelectorAll('#tab-account input[type="checkbox"]:checked');
+            const fields = Array.from(checkboxes).map(cb => cb.value);
+            if (fields.length === 0) { alert('请至少选择一个查询字段'); return; }
+            
             const results = [];
             for (let i = 0; i < accounts.length; i += MAX_BATCH) {
                 const batch = accounts.slice(i, i + MAX_BATCH);
-                const query = { query: { terms: { [field]: batch } } };
-                results.push({ title: '批次 ' + (Math.floor(i / MAX_BATCH) + 1), code: JSON.stringify(query, null, 2), count: batch.length });
+                // 多字段用 should 查询，任一字段匹配即可
+                const shouldClauses = fields.map(field => ({ terms: { [field]: batch } }));
+                const query = { query: { bool: { should: shouldClauses, minimum_should_match: 1 } } };
+                results.push({ title: '批次 ' + (Math.floor(i / MAX_BATCH) + 1) + '（' + fields.length + '字段）', code: JSON.stringify(query, null, 2), count: batch.length });
             }
             displayResults(results, accounts.length);
         }
@@ -345,12 +379,30 @@ Virtual_
             const fields = Array.from(checkboxes).map(cb => cb.value);
             if (fields.length === 0) { alert('请至少选择一个查询字段'); return; }
             const keywords = input.split('\n').map(k => k.trim()).filter(k => k);
-            const results = [];
+            
+            // 构建 should 数组：每个关键词 × 每个字段 = 一个 wildcard 查询
+            const shouldClauses = [];
             keywords.forEach(keyword => {
-                const must = fields.map(field => ({ wildcard: { [field]: '*' + keyword + '*' } }));
-                const query = { query: { bool: { should: must, minimum_should_match: 1 } } };
-                results.push({ title: '关键词: ' + keyword, code: JSON.stringify(query, null, 2), count: 1 });
+                fields.forEach(field => {
+                    shouldClauses.push({ wildcard: { [field]: '*' + keyword + '*' } });
+                });
             });
+            
+            // 合成一个查询：所有关键词匹配任意字段
+            const query = {
+                query: {
+                    bool: {
+                        should: shouldClauses,
+                        minimum_should_match: 1
+                    }
+                }
+            };
+            
+            const results = [{ 
+                title: '批量脚本查询（' + keywords.length + '关键词 × ' + fields.length + '字段）', 
+                code: JSON.stringify(query, null, 2), 
+                count: shouldClauses.length 
+            }];
             displayResults(results, keywords.length);
         }
         function generateCustomQuery() {
@@ -474,6 +526,39 @@ Virtual_
             else { query = { query: { bool: { should: boolClauses, minimum_should_match: 1 } } }; }
             const results = [{ title: '多条件查询 (' + (combineType === 'must' ? 'AND' : 'OR') + ')', code: JSON.stringify(query, null, 2), count: conditions.length }];
             displayResults(results, conditions.length);
+        }
+        // 文本格式转换工具
+        function cleanInput(text) {
+            // 只移除双引号和其他无关字符，保留换行符和逗号
+            return text
+                .replace(/"/g, '')
+                .replace(/'/g, '')
+                .trim();
+        }
+        function commaToNewline() {
+            const input = document.getElementById('formatInput').value;
+            if (!input.trim()) { alert('请输入内容'); return; }
+            const cleaned = cleanInput(input);
+            // 支持中英文逗号、顿号、空格分隔
+            const items = cleaned.split(/[,，、\t\s\n]+/).filter(item => item);
+            document.getElementById('formatOutput').value = items.join('\n');
+        }
+        function newlineToComma() {
+            const input = document.getElementById('formatInput').value;
+            if (!input.trim()) { alert('请输入内容'); return; }
+            const cleaned = cleanInput(input);
+            // 支持任意空白字符分隔（换行、逗号、顿号、空格、制表符）
+            const items = cleaned.split(/[\n,，、\t\s]+/).filter(item => item);
+            document.getElementById('formatOutput').value = items.join(',');
+        }
+        function copyFormatOutput() {
+            const output = document.getElementById('formatOutput').value;
+            if (!output) { alert('没有内容可复制'); return; }
+            navigator.clipboard.writeText(output).then(() => {
+                const btn = event.target;
+                btn.textContent = '已复制';
+                setTimeout(() => btn.textContent = '复制结果', 2000);
+            });
         }
     </script>
 </body>
